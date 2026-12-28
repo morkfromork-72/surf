@@ -1,0 +1,32 @@
+---
+- name: SURF RC Ubuntu Router / Gateway Setup
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    - name: Enable IPv4 forwarding persistently
+      ansible.builtin.sysctl:
+        name: net.ipv4.ip_forward
+        value: "1"
+        sysctl_set: true
+        state: present
+        reload: true
+
+    - name: Install routing & firewall utilities
+      ansible.builtin.apt:
+        update_cache: true
+        name:
+          - iptables-persistent
+          - tcpdump
+          - dnsmasq
+          - net-tools
+          - curl
+          - htop
+        state: present
+
+    - name: Ensure dnsmasq is stopped by default until configured for assignment
+      ansible.builtin.service:
+        name: dnsmasq
+        state: stopped
+        enabled: false

@@ -1,0 +1,19 @@
+---
+- name: SURF RC Ubuntu Desktop Workstation Setup
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    - name: Install workstation & networking lab tools
+      ansible.builtin.apt:
+        update_cache: true
+        name:
+          - curl
+          - git
+          - nmap
+          - traceroute
+          - dnsutils
+          - net-tools
+          - htop
+        state: present

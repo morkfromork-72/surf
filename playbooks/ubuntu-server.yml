@@ -1,0 +1,25 @@
+---
+- name: SURF RC Ubuntu Server Base Setup
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    - name: Install common server tools and Nginx
+      ansible.builtin.apt:
+        update_cache: true
+        name:
+          - nginx
+          - curl
+          - git
+          - htop
+          - vim
+          - net-tools
+          - ufw
+        state: present
+
+    - name: Ensure Nginx is running
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
