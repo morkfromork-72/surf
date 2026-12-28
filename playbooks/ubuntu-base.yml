@@ -1,0 +1,24 @@
+---
+- name: SURF RC Ubuntu Base Setup
+  hosts: localhost
+  connection: local
+  become: true
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install standard Ubuntu server utilities
+      ansible.builtin.apt:
+        name:
+          - curl
+          - git
+          - htop
+          - vim
+          - tmux
+          - net-tools
+          - zstd
+          - unzip
+        state: present
