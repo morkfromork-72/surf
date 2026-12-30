@@ -1,8 +1,11 @@
 ---
-- name: SURF RC Ubuntu Router / Gateway Setup
+- name: SURF RC Ubuntu Router / Gateway Setup (met Netmaker netclient)
   hosts: localhost
   connection: local
   become: true
+
+  vars:
+    netmaker_token: ""
 
   tasks:
     - name: Enable IPv4 forwarding persistently
@@ -13,7 +16,7 @@
         state: present
         reload: true
 
-    - name: Install routing & firewall utilities
+    - name: Install routing, firewall & WireGuard utilities
       ansible.builtin.apt:
         update_cache: true
         name:
@@ -22,7 +25,9 @@
           - dnsmasq
           - net-tools
           - curl
+          - gnupg
           - htop
+          - wireguard-tools
         state: present
 
     - name: Ensure dnsmasq is stopped by default until configured for assignment
@@ -30,3 +35,25 @@
         name: dnsmasq
         state: stopped
         enabled: false
+
+    - name: Download and dearmor Netmaker APT GPG key
+      ansible.builtin.shell: |
+        curl -fsSL 'https://apt.netmaker.org/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/netmaker-keyring.gpg
+      args:
+        creates: /usr/share/keyrings/netmaker-keyring.gpg
+
+    - name: Add official Netmaker APT repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/netclient.list
+        mode: "0644"
+        content: "deb [signed-by=/usr/share/keyrings/netmaker-keyring.gpg] https://apt.netmaker.org stable main\n"
+
+    - name: Install Netmaker netclient
+      ansible.builtin.apt:
+        update_cache: true
+        name: netclient
+        state: present
+
+    - name: Join Netmaker network automatically when netmaker_token is provided
+      ansible.builtin.command: "netclient join -t {{ netmaker_token }}"
+      when: netmaker_token | length > 0
