@@ -1,11 +1,13 @@
 ---
-- name: SURF RC Ubuntu Router / Gateway Setup (met Netmaker netclient)
+- name: SURF RC Ubuntu Router / Gateway + Netmaker Server (Community Edition)
   hosts: localhost
   connection: local
   become: true
 
   vars:
-    netmaker_token: ""
+    netmaker_email: "admin@praktijkleren.local"
+    netmaker_base_domain: ""   # Laat leeg voor automatisch nip.io domein op basis van publiek IP
+    netmaker_master_key: ""    # Laat leeg om automatisch een sterk wachtwoord te genereren
 
   tasks:
     - name: Enable IPv4 forwarding persistently
@@ -16,7 +18,7 @@
         state: present
         reload: true
 
-    - name: Install routing, firewall & WireGuard utilities
+    - name: Install routing, firewall, WireGuard & Docker prerequisites
       ansible.builtin.apt:
         update_cache: true
         name:
@@ -25,10 +27,20 @@
           - dnsmasq
           - net-tools
           - curl
+          - wget
+          - jq
           - gnupg
           - htop
           - wireguard-tools
+          - docker.io
+          - docker-compose-plugin
         state: present
+
+    - name: Ensure Docker service is started and enabled
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
 
     - name: Ensure dnsmasq is stopped by default until configured for assignment
       ansible.builtin.service:
@@ -36,24 +48,55 @@
         state: stopped
         enabled: false
 
-    - name: Download and dearmor Netmaker APT GPG key
-      ansible.builtin.shell: |
-        curl -fsSL 'https://apt.netmaker.org/gpg.key' | gpg --dearmor --yes -o /usr/share/keyrings/netmaker-keyring.gpg
-      args:
-        creates: /usr/share/keyrings/netmaker-keyring.gpg
+    - name: Detect public IPv4 address of this SURF VM
+      ansible.builtin.shell: curl -fsSL -4 --max-time 15 https://api64.ipify.org
+      register: pub_ip_cmd
+      changed_when: false
 
-    - name: Add official Netmaker APT repository
+    - name: Generate random master key if not provided
+      ansible.builtin.shell: openssl rand -hex 24
+      register: gen_key_cmd
+      changed_when: false
+      when: netmaker_master_key | length == 0
+
+    - name: Set Netmaker configuration facts
+      ansible.builtin.set_fact:
+        nm_ip: "{{ pub_ip_cmd.stdout | trim }}"
+        nm_domain: "{{ netmaker_base_domain if (netmaker_base_domain | length > 0) else ('nm.' + (pub_ip_cmd.stdout | trim | replace('.', '-')) + '.nip.io') }}"
+        nm_key: "{{ netmaker_master_key if (netmaker_master_key | length > 0) else (gen_key_cmd.stdout | trim) }}"
+
+    - name: Download official Netmaker quick-install script (nm-quick.sh)
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/gravitl/netmaker/master/scripts/nm-quick.sh
+        dest: /root/nm-quick.sh
+        mode: "0755"
+
+    - name: Pre-seed /root/netmaker.env for Netmaker Server Community Edition
       ansible.builtin.copy:
-        dest: /etc/apt/sources.list.d/netclient.list
-        mode: "0644"
-        content: "deb [signed-by=/usr/share/keyrings/netmaker-keyring.gpg] https://apt.netmaker.org stable main\n"
+        dest: /root/netmaker.env
+        mode: "0600"
+        content: |
+          SERVER_HOST={{ nm_ip }}
+          NETMAKER_BASE_DOMAIN={{ nm_domain }}
+          MASTER_KEY={{ nm_key }}
+          EMAIL={{ netmaker_email }}
+          INSTALL_TYPE=ce
 
-    - name: Install Netmaker netclient
-      ansible.builtin.apt:
-        update_cache: true
-        name: netclient
-        state: present
+    - name: Run Netmaker Server Community Edition installation (idempotent)
+      ansible.builtin.shell: |
+        set -o pipefail
+        yes "" | /root/nm-quick.sh -c
+      args:
+        chdir: /root
+        executable: /bin/bash
+        creates: /root/docker-compose.yml
 
-    - name: Join Netmaker network automatically when netmaker_token is provided
-      ansible.builtin.command: "netclient join -t {{ netmaker_token }}"
-      when: netmaker_token | length > 0
+    - name: Save Netmaker Server access summary to /root/netmaker-info.txt
+      ansible.builtin.copy:
+        dest: /root/netmaker-info.txt
+        mode: "0600"
+        content: |
+          Netmaker Server Dashboard: https://dashboard.{{ nm_domain }}
+          Netmaker API Endpoint:     https://api.{{ nm_domain }}
+          Public IP:                 {{ nm_ip }}
+          Master Key:                {{ nm_key }}
